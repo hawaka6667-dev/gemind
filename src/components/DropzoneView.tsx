@@ -52,10 +52,10 @@ export function DropzoneView({
       <header className="border-b border-slate-800/90 bg-[#0B0F19]">
         <div className="max-w-5xl mx-auto px-6 h-14 flex items-center justify-between gap-8">
           <span className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-            Geminid Report
+            Geminid 2026
           </span>
           <span className="hidden sm:inline text-xs text-slate-400 font-mono whitespace-nowrap">
-            Global Meteor Network · Trajectory &amp; Fireball Report
+            GMN data · 2026-12-12 to 2026-12-15
           </span>
         </div>
       </header>
@@ -64,10 +64,11 @@ export function DropzoneView({
         <div className="w-full max-w-4xl space-y-8">
           <div className="space-y-3 max-w-2xl">
             <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-50 [text-wrap:balance]">
-              Geminid Report: Meteor &amp; Fireball Analysis
+              2026 Geminid Meteor Scientific Analysis Report
             </h1>
             <p className="text-sm sm:text-base text-slate-400 leading-relaxed">
-              Load one or more Global Meteor Network summary datasets to inspect luminosity
+              Interactive report for the Global Meteor Network observation window from
+              December 12–15, 2026. Load one or more GMN summary datasets to inspect luminosity
               frequency distributions, population indices, solar-longitude activity profiles,
               atmospheric penetration depths, and light-curve skewness locally in your browser.
             </p>

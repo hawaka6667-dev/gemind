@@ -1,6 +1,6 @@
 {
-  "name": "GMN Meteor Trajectory Analyzer",
-  "description": "Scientific data visualization tool for analyzing Global Meteor Network meteor and fireball trajectory datasets.",
+  "name": "2026 Geminid Meteor Scientific Analysis Report",
+  "description": "Interactive scientific analysis of GMN meteor and fireball trajectories for the December 12-15, 2026 observation window.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

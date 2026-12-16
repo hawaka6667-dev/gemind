@@ -231,7 +231,7 @@ export default function App() {
       {/* 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 h-14 bg-[#0B0F19]/95 backdrop-blur-xs border-b border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-8">
         <span className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-          Geminid Report
+          Geminid 2026 · Dec 12–15
         </span>
 
         <nav
