@@ -21,6 +21,7 @@ import { ActivityChart } from './components/ActivityChart';
 import { AblationChart } from './components/AblationChart';
 import { FParamChart } from './components/FParamChart';
 import { TrajectoryTable } from './components/TrajectoryTable';
+import { ReportLoadingScreen } from './components/ReportLoadingScreen';
 
 export default function App() {
   const [trajectories, setTrajectories] = useState<MeteorTrajectory[]>([]);
@@ -28,6 +29,7 @@ export default function App() {
   const [filters, setFilters] = useState<QCFilters>(DEFAULT_QC_FILTERS);
   const [isParsing, setIsParsing] = useState(WORKSPACE_DATASETS.length > 0);
   const [errors, setErrors] = useState<string[]>([]);
+  const [loadedDatasetCount, setLoadedDatasetCount] = useState(0);
   const [isDraggingOverlay, setIsDraggingOverlay] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
 
@@ -42,6 +44,7 @@ export default function App() {
     if (WORKSPACE_DATASETS.length === 0) return;
     setIsParsing(true);
     setErrors([]);
+    setLoadedDatasetCount(0);
 
     const parseErrors: string[] = [];
     const parsedBatch: ReturnType<typeof parseGmnFile>[] = [];
@@ -54,6 +57,7 @@ export default function App() {
         }
         const text = await res.text();
         parsedBatch.push(parseGmnFile(text, ds.fileName, text.length));
+        setLoadedDatasetCount((count) => count + 1);
       } catch (err) {
         const message = err instanceof Error ? err.message : `Failed to load ${ds.fileName}`;
         parseErrors.push(message);
@@ -159,6 +163,15 @@ export default function App() {
     () => computeDatasetKPIs(filteredTrajectories, populationIndexFit),
     [filteredTrajectories, populationIndexFit]
   );
+
+  if (isParsing && trajectories.length === 0 && errors.length === 0) {
+    return (
+      <ReportLoadingScreen
+        loadedDatasets={loadedDatasetCount}
+        totalDatasets={WORKSPACE_DATASETS.length}
+      />
+    );
+  }
 
   // Strict initial empty state when no files loaded (or after Clear Dataset)
   if (trajectories.length === 0) {
