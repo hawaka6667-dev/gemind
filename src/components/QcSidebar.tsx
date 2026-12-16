@@ -274,7 +274,7 @@ export function QcSidebar({
               />
               <span>
                 Require Full FOV{' '}
-                <span className="font-mono text-slate-400">(Beg = 1 &amp; End = 1)</span>
+                <span className="font-mono text-slate-400">(Beg &amp; End = True / 1)</span>
               </span>
             </label>
             <button

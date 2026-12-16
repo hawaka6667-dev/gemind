@@ -114,3 +114,41 @@ test('mergeTrajectoryBatches deduplicates overlapping trajectory IDs across file
 test('parseGmnFile rejects non-GMN files with clear error', () => {
   assert.throws(() => parseGmnFile('hello world\njust random text', 'bad.txt'), /header line|GMN/i);
 });
+
+test('parseGmnFile merges real GMN 2-row split headers and parses True/False FOV flags', () => {
+  const realTwoRow = `# Summary generated on 2026-12-16 01:46:45.745428+00:00 UTC
+\r#  Unique trajectory;      Beginning      ;        Beginning          ;   IAU;   IAU;   Sol lon ;    Vgeo  ;    +/- ;   Vinit  ;    +/- ;   HtBeg ;   +/-  ;   HtEnd ;   +/-  ; Duration;  Peak ;  Peak Ht;   F  ;  Mass kg;   Qc ; MedianFitErr; Beg in; End in;  Num;      Participating
+\r#      identifier   ;     Julian date     ;         UTC Time          ;    No;  code;     deg   ;    km/s  ;   sigma;    km/s  ;   sigma;     km  ;  sigma ;     km  ;  sigma ;   sec   ; AbsMag;     km  ; param; tau=0.7%;  deg ;    arcsec   ;   FOV ;   FOV ; stat;         stations
+\r# ------------------; --------------------; --------------------------; -----; -----; ----------; ---------; -------; ---------; -------; --------; -------; --------; -------; --------; ------; --------; -----; --------; -----; ------------; ------; ------; ----; ----------------------
+\r20261212094721_kiRn9; 2461386.907892212272; 2026-12-12 09:47:21.887140;     4;   GEM; 260.000860;  35.38082;  0.5387;  37.05165;  0.5142;  94.4901;    0.04;  83.2074;    0.04;     0.34;  +0.06;  85.6703; 0.782; 6.09e-05; 31.50;        61.31;   True;   True;    4; USL00L,USL00P,USL01D,USL01E
+\r20261212095133_Ox5PZ; 2461386.910803718027; 2026-12-12 09:51:33.441238;    16;   HYD; 260.003821;  58.65780;  0.2608;  59.74630;  0.2563; 113.8304;    0.01;  87.8549;    0.01;     0.57;  -4.44;  97.8655; 0.615; 1.25e-03; 85.05;        54.08;   True;  False;    6; US001Z,US0028
+`;
+  const result = parseGmnFile(realTwoRow, 'traj_summary_20261212_solrange_260.0-261.0.txt');
+  assert.equal(result.fileInfo.sigmaColumnsRenamed, 4);
+  assert.equal(result.trajectories.length, 2);
+
+  const first = result.trajectories[0];
+  assert.equal(first.id, '20261212094721_kiRn9');
+  assert.equal(first.iauCode, 'GEM');
+  assert.equal(first.solLonDeg, 260.00086);
+  assert.equal(first.vGeoKmS, 35.38082);
+  assert.equal(first.vInitKmS, 37.05165);
+  assert.equal(first.peakAbsMag, 0.06);
+  assert.equal(first.htBegKm, 94.4901);
+  assert.equal(first.htEndKm, 83.2074);
+  assert.equal(first.fParam, 0.782);
+  assert.equal(first.massKg, 6.09e-5);
+  assert.equal(first.qcDeg, 31.5);
+  assert.equal(first.medianFitErrArcsec, 61.31);
+  assert.equal(first.begInFov, 1);
+  assert.equal(first.endInFov, 1);
+  assert.equal(first.fields['Vgeo km/s_sigma'], 0.5387);
+  assert.equal(first.fields['HtEnd km_sigma'], 0.04);
+
+  const second = result.trajectories[1];
+  assert.equal(second.iauCode, 'HYD');
+  assert.equal(second.peakAbsMag, -4.44);
+  assert.equal(second.begInFov, 1);
+  assert.equal(second.endInFov, 0);
+});
+

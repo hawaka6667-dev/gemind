@@ -5,12 +5,16 @@ interface DropzoneViewProps {
   onFilesSelected: (files: FileList | File[]) => void;
   isParsing: boolean;
   errorMessages: string[];
+  attachedDatasetCount?: number;
+  onLoadAttachedDatasets?: () => void;
 }
 
 export function DropzoneView({
   onFilesSelected,
   isParsing,
   errorMessages,
+  attachedDatasetCount = 0,
+  onLoadAttachedDatasets,
 }: DropzoneViewProps) {
   const [isDragActive, setIsDragActive] = useState(false);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -48,10 +52,10 @@ export function DropzoneView({
       <header className="border-b border-slate-800/90 bg-[#0B0F19]">
         <div className="max-w-5xl mx-auto px-6 h-14 flex items-center justify-between gap-8">
           <span className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-            GMN Trajectory Analyzer
+            Geminid Report
           </span>
           <span className="hidden sm:inline text-xs text-slate-400 font-mono whitespace-nowrap">
-            Global Meteor Network · Client-Side Scientific Workbench
+            Global Meteor Network · Trajectory &amp; Fireball Report
           </span>
         </div>
       </header>
@@ -60,7 +64,7 @@ export function DropzoneView({
         <div className="w-full max-w-4xl space-y-8">
           <div className="space-y-3 max-w-2xl">
             <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-slate-50 [text-wrap:balance]">
-              Meteor &amp; Fireball Trajectory Analysis
+              Geminid Report: Meteor &amp; Fireball Analysis
             </h1>
             <p className="text-sm sm:text-base text-slate-400 leading-relaxed">
               Load one or more Global Meteor Network summary datasets to inspect luminosity
@@ -129,19 +133,28 @@ export function DropzoneView({
                 </p>
               </div>
 
-              <div className="flex flex-wrap items-center justify-center gap-4 pt-1">
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-1">
                 <button
                   type="button"
                   disabled={isParsing}
                   onClick={() => inputRef.current?.click()}
                   className="px-5 py-2.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 active:bg-emerald-600 text-slate-950 font-semibold text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-400 disabled:opacity-50"
                 >
-                  {isParsing ? 'Parsing Datasets...' : 'Select GMN Files'}
+                  {isParsing ? 'Loading & Parsing GMN Dataset...' : 'Select GMN Files'}
                 </button>
-                <span className="text-xs text-slate-400 font-mono">
-                  Supports semicolon-delimited .txt · RFC-4180 .csv · 100% local processing
-                </span>
+                {attachedDatasetCount > 0 && onLoadAttachedDatasets && !isParsing && (
+                  <button
+                    type="button"
+                    onClick={onLoadAttachedDatasets}
+                    className="px-4 py-2.5 rounded-lg border border-slate-700 bg-[#0B0F19] hover:border-emerald-500/60 text-slate-200 font-medium text-sm transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                  >
+                    Reload Attached {attachedDatasetCount === 1 ? 'File' : 'Files'} ({attachedDatasetCount})
+                  </button>
+                )}
               </div>
+              <span className="text-xs text-slate-400 font-mono">
+                Supports 1-row &amp; 2-row GMN semicolon .txt · RFC-4180 .csv · 100% local processing
+              </span>
             </div>
 
             {/* Compact Schema Reference Note inside dropzone */}

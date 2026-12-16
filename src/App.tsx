@@ -1,7 +1,8 @@
-import React, { useCallback, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertTriangle, Plus, SlidersHorizontal, X } from 'lucide-react';
 import type { LoadedFileInfo, MeteorTrajectory, QCFilters } from './types/gmn';
 import { mergeTrajectoryBatches, parseGmnFile } from './utils/gmnParser';
+import { WORKSPACE_DATASETS } from './utils/workspaceDatasets';
 import {
   computeAblationScatter,
   computeActivityProfile,
@@ -25,7 +26,7 @@ export default function App() {
   const [trajectories, setTrajectories] = useState<MeteorTrajectory[]>([]);
   const [loadedFiles, setLoadedFiles] = useState<LoadedFileInfo[]>([]);
   const [filters, setFilters] = useState<QCFilters>(DEFAULT_QC_FILTERS);
-  const [isParsing, setIsParsing] = useState(false);
+  const [isParsing, setIsParsing] = useState(WORKSPACE_DATASETS.length > 0);
   const [errors, setErrors] = useState<string[]>([]);
   const [isDraggingOverlay, setIsDraggingOverlay] = useState(false);
   const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
@@ -36,6 +37,49 @@ export default function App() {
   const [activityAxisMode, setActivityAxisMode] = useState<'solLon' | 'utcHour'>('solLon');
 
   const addFilesInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadWorkspaceDatasets = useCallback(async () => {
+    if (WORKSPACE_DATASETS.length === 0) return;
+    setIsParsing(true);
+    setErrors([]);
+
+    const parseErrors: string[] = [];
+    const parsedBatch: ReturnType<typeof parseGmnFile>[] = [];
+
+    for (const ds of WORKSPACE_DATASETS) {
+      try {
+        const res = await fetch(ds.url);
+        if (!res.ok) {
+          throw new Error(`HTTP ${res.status} loading ${ds.fileName}`);
+        }
+        const text = await res.text();
+        parsedBatch.push(parseGmnFile(text, ds.fileName, text.length));
+      } catch (err) {
+        const message = err instanceof Error ? err.message : `Failed to load ${ds.fileName}`;
+        parseErrors.push(message);
+      }
+    }
+
+    if (parsedBatch.length > 0) {
+      setTrajectories((prevTraj) => {
+        const { merged, addedFileInfos } = mergeTrajectoryBatches(prevTraj, parsedBatch);
+        setLoadedFiles((prevFiles) => [...prevFiles, ...addedFileInfos]);
+        return merged;
+      });
+    }
+
+    if (parseErrors.length > 0) {
+      setErrors(parseErrors);
+    }
+
+    setIsParsing(false);
+  }, []);
+
+  useEffect(() => {
+    if (WORKSPACE_DATASETS.length > 0) {
+      void loadWorkspaceDatasets();
+    }
+  }, [loadWorkspaceDatasets]);
 
   const handleFilesSelected = useCallback(async (fileList: FileList | File[]) => {
     const files = Array.from(fileList);
@@ -116,13 +160,15 @@ export default function App() {
     [filteredTrajectories, populationIndexFit]
   );
 
-  // Strict initial empty state: no mock data, only scientific file dropzone
+  // Strict initial empty state when no files loaded (or after Clear Dataset)
   if (trajectories.length === 0) {
     return (
       <DropzoneView
         onFilesSelected={handleFilesSelected}
         isParsing={isParsing}
         errorMessages={errors}
+        attachedDatasetCount={WORKSPACE_DATASETS.length}
+        onLoadAttachedDatasets={loadWorkspaceDatasets}
       />
     );
   }
@@ -185,7 +231,7 @@ export default function App() {
       {/* 3-Zone Top Navigation Bar */}
       <header className="sticky top-0 z-30 h-14 bg-[#0B0F19]/95 backdrop-blur-xs border-b border-slate-800 px-4 sm:px-6 flex items-center justify-between gap-8">
         <span className="text-base font-semibold tracking-tight text-slate-100 whitespace-nowrap shrink-0">
-          GMN Trajectory Analyzer
+          Geminid Report
         </span>
 
         <nav

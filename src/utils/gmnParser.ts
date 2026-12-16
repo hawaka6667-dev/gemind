@@ -2,8 +2,13 @@ import type { LoadedFileInfo, MeteorTrajectory, ParseResult } from '../types/gmn
 
 /**
  * Splits a single line using the chosen delimiter while respecting RFC-4180 double quotes.
+ * Uses a fast split path when no double quotes exist (standard for GMN .txt files).
  */
 export function splitDelimitedLine(line: string, delimiter: ';' | ','): string[] {
+  if (!line.includes('"')) {
+    return line.split(delimiter).map((cell) => cell.trim());
+  }
+
   const cells: string[] = [];
   let current = '';
   let inQuotes = false;
@@ -51,32 +56,49 @@ export function parseNumericCell(value: string | undefined): number | null {
 }
 
 /**
- * Parses a GMN UTC timestamp like "2025-12-14 02:15:33.123456" into epoch ms and UTC hour bucket.
+ * Parses GMN FOV boolean/numeric flags: "True"/"1" -> 1, "False"/"0" -> 0, else null.
+ */
+export function parseFovFlagCell(value: string | undefined): number | null {
+  if (value === undefined || value === null) return null;
+  const trimmed = value.trim().toLowerCase();
+  if (trimmed === '1' || trimmed === 'true' || trimmed === 't' || trimmed === 'yes') return 1;
+  if (trimmed === '0' || trimmed === 'false' || trimmed === 'f' || trimmed === 'no') return 0;
+  const num = parseNumericCell(value);
+  return num !== null ? Math.round(num) : null;
+}
+
+/**
+ * Parses a GMN UTC timestamp like "2026-12-12 09:47:21.887140" into epoch ms and UTC hour bucket.
  */
 export function parseUtcTime(raw: string): { utcMs: number | null; utcHourKey: string | null } {
   const trimmed = raw.trim();
   if (!trimmed) return { utcMs: null, utcHourKey: null };
 
-  // Match YYYY-MM-DD[ T]HH:MM:SS(.fractional)?
-  const match = trimmed.match(
-    /^(\d{4})-(\d{2})-(\d{2})[T\s](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?/
-  );
-  if (match) {
-    const [, year, month, day, hour, minute, second, frac] = match;
-    const msPart = frac ? Number(frac.slice(0, 3).padEnd(3, '0')) : 0;
-    const utcMs = Date.UTC(
-      Number(year),
-      Number(month) - 1,
-      Number(day),
-      Number(hour),
-      Number(minute),
-      Number(second),
-      msPart
-    );
+  // Fast substring parse for canonical YYYY-MM-DD HH:MM:SS(.ffffff)?
+  if (
+    trimmed.length >= 19 &&
+    trimmed[4] === '-' &&
+    trimmed[7] === '-' &&
+    (trimmed[10] === ' ' || trimmed[10] === 'T') &&
+    trimmed[13] === ':' &&
+    trimmed[16] === ':'
+  ) {
+    const year = Number(trimmed.slice(0, 4));
+    const month = Number(trimmed.slice(5, 7));
+    const day = Number(trimmed.slice(8, 10));
+    const hour = Number(trimmed.slice(11, 13));
+    const minute = Number(trimmed.slice(14, 16));
+    const second = Number(trimmed.slice(17, 19));
+    let msPart = 0;
+    if (trimmed[19] === '.') {
+      const frac = trimmed.slice(20).replace(/\D.*$/, '');
+      if (frac) msPart = Number(frac.slice(0, 3).padEnd(3, '0'));
+    }
+    const utcMs = Date.UTC(year, month - 1, day, hour, minute, second, msPart);
     if (Number.isFinite(utcMs)) {
       return {
         utcMs,
-        utcHourKey: `${year}-${month}-${day} ${hour}:00`,
+        utcHourKey: `${trimmed.slice(0, 10)} ${trimmed.slice(11, 13)}:00`,
       };
     }
   }
@@ -165,6 +187,7 @@ const NUMERIC_NORMALIZED_SET = new Set<string>([
   'f param',
   'f',
   'mass tau 0.7 kg',
+  'mass kg tau 0.7',
   'mass kg',
   'tisserandj',
   'tj',
@@ -177,18 +200,25 @@ const NUMERIC_NORMALIZED_SET = new Set<string>([
 ]);
 
 /**
+ * Rejects horizontal separator rows like "# ----; ----; ----" or empty comments.
+ */
+function isSeparatorRow(cells: string[]): boolean {
+  return cells.every((c) => c === '' || /^[-=_*#\s]+$/.test(c));
+}
+
+/**
  * Checks whether a header line looks like a real column-header row rather than a separator or metadata comment.
  */
 function isCandidateHeaderLine(content: string, delimiter: ';' | ','): boolean {
   const trimmed = content.trim();
   if (!trimmed) return false;
-  // Reject horizontal rules like "---", "===", "###"
-  if (/^[-=_*#\s]+$/.test(trimmed)) return false;
+  if (/^[-=_*#\s;]+$/.test(trimmed)) return false;
 
   const cells = splitDelimitedLine(trimmed, delimiter);
   if (cells.length < 3) return false;
+  if (isSeparatorRow(cells)) return false;
 
-  // Reject lines where almost all tokens are purely numeric (those are data rows)
+  // Reject lines where almost all tokens are purely numeric (data rows)
   const nonNumericTokens = cells.filter((c) => c.length > 0 && parseNumericCell(c) === null);
   return nonNumericTokens.length >= Math.max(2, Math.floor(cells.length * 0.5));
 }
@@ -197,7 +227,7 @@ function detectDelimiter(headerLine: string, fileName: string): ';' | ',' {
   const semiCount = (headerLine.match(/;/g) ?? []).length;
   const commaCount = (headerLine.match(/,/g) ?? []).length;
 
-  // GMN column names contain commas like "Mass, tau = 0.7% (kg)", so semicolons win whenever present in multiple places
+  // GMN column names contain commas like "Mass, tau = 0.7% (kg)", so semicolons win whenever present
   if (semiCount >= 2) return ';';
   if (fileName.toLowerCase().endsWith('.csv') && commaCount >= 2) return ',';
   if (commaCount > semiCount && commaCount >= 2) return ',';
@@ -205,7 +235,7 @@ function detectDelimiter(headerLine: string, fileName: string): ';' | ',' {
 }
 
 /**
- * Resolves a column index from a list of exact and normalized candidate names.
+ * Resolves a column index from exact, normalized, and substring candidates.
  */
 function findColumnIndex(
   headers: string[],
@@ -230,17 +260,40 @@ function findColumnIndex(
 }
 
 /**
+ * Merges consecutive multi-row GMN header lines (e.g. row 1 = "Peak", row 2 = "AbsMag")
+ * when they have the exact same column count.
+ */
+export function mergeMultiRowHeaders(rows: string[][]): string[] {
+  if (rows.length === 0) return [];
+  if (rows.length === 1) return rows[0];
+  const colCount = rows[rows.length - 1].length;
+  const matchingRows = rows.filter((r) => r.length === colCount);
+  if (matchingRows.length <= 1) return rows[rows.length - 1];
+
+  const merged: string[] = [];
+  for (let c = 0; c < colCount; c++) {
+    const parts: string[] = [];
+    for (const row of matchingRows) {
+      const part = (row[c] ?? '').trim();
+      if (part) parts.push(part);
+    }
+    merged.push(parts.join(' '));
+  }
+  return merged;
+}
+
+/**
  * Parses a GMN traj_summary_*.txt or .csv file content into typed MeteorTrajectory objects.
  */
 export function parseGmnFile(content: string, fileName: string, sizeBytes = content.length): ParseResult {
   const warnings: string[] = [];
-  const rawLines = content.replace(/\r\n/g, '\n').replace(/\r/g, '\n').split('\n');
+  const rawLines = content.replace(/\r\n|\n\r|\r/g, '\n').split('\n');
 
-  let headerLineIdx = -1;
-  let headerRawText = '';
   let delimiter: ';' | ',' = fileName.toLowerCase().endsWith('.csv') ? ',' : ';';
+  const commentHeaderCandidates: Array<{ lineIdx: number; cells: string[]; delim: ';' | ',' }> = [];
 
-  // Step 1: Inspect leading comment block to locate the FINAL #-prefixed header line
+  // Step 1: Inspect leading comment block to locate #-prefixed column header line(s)
+  // Real GMN traj_summary_*.txt files split column headers across 2 consecutive '#' rows
   let firstDataLineIdx = -1;
   for (let i = 0; i < rawLines.length; i++) {
     const trimmed = rawLines[i].trim();
@@ -250,9 +303,11 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
       const stripped = trimmed.replace(/^#+\s*/, '');
       const candidateDelim = detectDelimiter(stripped, fileName);
       if (isCandidateHeaderLine(stripped, candidateDelim)) {
-        headerLineIdx = i;
-        headerRawText = stripped;
-        delimiter = candidateDelim;
+        commentHeaderCandidates.push({
+          lineIdx: i,
+          cells: splitDelimitedLine(stripped, candidateDelim),
+          delim: candidateDelim,
+        });
       }
     } else {
       firstDataLineIdx = i;
@@ -260,25 +315,46 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
     }
   }
 
-  // Fallback for standard CSV/semicolon files without leading '#' comments
-  if (headerLineIdx === -1 && firstDataLineIdx !== -1) {
+  let rawHeaders: string[] = [];
+  let headerLineIdx = -1;
+
+  if (commentHeaderCandidates.length > 0) {
+    const lastCandidate = commentHeaderCandidates[commentHeaderCandidates.length - 1];
+    headerLineIdx = lastCandidate.lineIdx;
+    delimiter = lastCandidate.delim;
+
+    // Collect trailing comment header lines that share the exact same column count and delimiter
+    const stackedRows: string[][] = [lastCandidate.cells];
+    for (let k = commentHeaderCandidates.length - 2; k >= 0; k--) {
+      const prev = commentHeaderCandidates[k];
+      if (
+        prev.cells.length === lastCandidate.cells.length &&
+        prev.delim === lastCandidate.delim
+      ) {
+        stackedRows.unshift(prev.cells);
+      } else {
+        break;
+      }
+    }
+    rawHeaders = mergeMultiRowHeaders(stackedRows);
+  } else if (firstDataLineIdx !== -1) {
+    // Fallback for standard CSV/semicolon files without leading '#' comments
     const firstNonEmpty = rawLines[firstDataLineIdx].trim();
     const candidateDelim = detectDelimiter(firstNonEmpty, fileName);
     if (isCandidateHeaderLine(firstNonEmpty, candidateDelim)) {
       headerLineIdx = firstDataLineIdx;
-      headerRawText = firstNonEmpty;
       delimiter = candidateDelim;
+      rawHeaders = splitDelimitedLine(firstNonEmpty, candidateDelim);
       firstDataLineIdx = firstDataLineIdx + 1;
     }
   }
 
-  if (headerLineIdx === -1 || !headerRawText) {
+  if (headerLineIdx === -1 || rawHeaders.length === 0) {
     throw new Error(
       `Could not locate a valid GMN header line in "${fileName}". Expected semicolon-delimited (# Unique trajectory identifier; ...) or CSV headers.`
     );
   }
 
-  const rawHeaders = splitDelimitedLine(headerRawText, delimiter);
   const { headers, sigmaRenamedCount } = disambiguateHeaders(rawHeaders);
   const normalizedHeaders = headers.map(normalizeKey);
 
@@ -307,7 +383,7 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
   const colSolLon = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['Sol lon (deg)', 'Sol lon', 'Solar longitude (deg)'],
+    ['Sol lon (deg)', 'Sol lon deg', 'Sol lon', 'Solar longitude (deg)'],
     ['sol lon deg', 'sol lon', 'solar longitude deg'],
     ['sol lon']
   );
@@ -321,42 +397,42 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
   const colHtBeg = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['HtBeg (km)', 'Hbeg (km)', 'HtBeg'],
+    ['HtBeg (km)', 'HtBeg km', 'Hbeg (km)', 'HtBeg'],
     ['htbeg km', 'hbeg km', 'htbeg'],
     ['htbeg']
   );
   const colHtEnd = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['HtEnd (km)', 'Hend (km)', 'HtEnd'],
+    ['HtEnd (km)', 'HtEnd km', 'Hend (km)', 'HtEnd'],
     ['htend km', 'hend km', 'htend'],
     ['htend']
   );
   const colVInit = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['Vinit (km/s)', 'Vinit', 'Vavg (km/s)'],
+    ['Vinit (km/s)', 'Vinit km/s', 'Vinit', 'Vavg (km/s)', 'Vavg km/s'],
     ['vinit km/s', 'vinit', 'vavg km/s'],
     ['vinit']
   );
   const colVGeo = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['Vgeo (km/s)', 'Vgeo'],
+    ['Vgeo (km/s)', 'Vgeo km/s', 'Vgeo'],
     ['vgeo km/s', 'vgeo'],
     ['vgeo']
   );
   const colQc = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['Qc (deg)', 'Qc'],
+    ['Qc (deg)', 'Qc deg', 'Qc'],
     ['qc deg', 'qc'],
     []
   );
   const colFitErr = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['MedianFitErr (arcsec)', 'MedianFitErr'],
+    ['MedianFitErr (arcsec)', 'MedianFitErr arcsec', 'MedianFitErr'],
     ['medianfiterr arcsec', 'medianfiterr'],
     ['medianfiterr']
   );
@@ -370,8 +446,8 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
   const colMass = findColumnIndex(
     headers,
     normalizedHeaders,
-    ['Mass, tau = 0.7% (kg)', 'Mass (kg)'],
-    ['mass tau 0.7 kg', 'mass kg'],
+    ['Mass, tau = 0.7% (kg)', 'Mass kg tau=0.7%', 'Mass (kg)'],
+    ['mass tau 0.7 kg', 'mass kg tau 0.7', 'mass kg'],
     ['mass']
   );
   const colTisserand = findColumnIndex(
@@ -410,7 +486,7 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
     ['participating stations']
   );
 
-  // Validate that at least one core GMN science column exists so random text files don't pass silently
+  // Validate that at least 2 core GMN science columns exist so random text files fail cleanly
   const coreMatchedCount = [colPeakAbsMag, colHtEnd, colVInit, colVGeo, colSolLon, colIauCode].filter(
     (idx) => idx !== -1
   ).length;
@@ -418,6 +494,38 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
     throw new Error(
       `File "${fileName}" does not match expected GMN trajectory columns (missing Peak AbsMag, HtEnd, Vinit/Vgeo, Sol lon, or IAU code).`
     );
+  }
+
+  // Track which columns are key scientific fields + their disambiguated _sigma columns
+  // Keeping per-row `fields` compact prevents memory bloat on 50,000+ multi-day GMN rows
+  const trackedFieldIndices: Array<{ idx: number; name: string; isNumeric: boolean }> = [];
+  const coreColsSet = new Set<number>(
+    [
+      colVGeo,
+      colVInit,
+      colPeakAbsMag,
+      colHtBeg,
+      colHtEnd,
+      colTisserand,
+      colSolLon,
+      colQc,
+      colFitErr,
+      colFParam,
+      colMass,
+    ].filter((idx) => idx !== -1)
+  );
+  for (let c = 0; c < headers.length; c++) {
+    const headerName = headers[c];
+    const normName = normalizedHeaders[c];
+    const isCore = coreColsSet.has(c);
+    const isCoreSigma = headerName.endsWith('_sigma') && coreColsSet.has(c - 1);
+    if (isCore || isCoreSigma) {
+      trackedFieldIndices.push({
+        idx: c,
+        name: headerName,
+        isNumeric: headerName.endsWith('_sigma') || NUMERIC_NORMALIZED_SET.has(normName),
+      });
+    }
   }
 
   const startIdx = firstDataLineIdx === -1 ? headerLineIdx + 1 : firstDataLineIdx;
@@ -433,29 +541,21 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
     if (cells.length < 2) continue;
 
     const fields: Record<string, string | number | null> = {};
-    for (let c = 0; c < headers.length; c++) {
-      const headerName = headers[c];
-      const normName = normalizedHeaders[c];
-      const rawVal = cells[c] ?? '';
-      if (headerName.endsWith('_sigma') || NUMERIC_NORMALIZED_SET.has(normName)) {
-        fields[headerName] = parseNumericCell(rawVal);
-      } else {
-        fields[headerName] = rawVal.trim();
-      }
+    for (let k = 0; k < trackedFieldIndices.length; k++) {
+      const col = trackedFieldIndices[k];
+      const rawVal = cells[col.idx] ?? '';
+      fields[col.name] = col.isNumeric ? parseNumericCell(rawVal) : rawVal;
     }
 
-    const rawId = colId !== -1 ? (cells[colId] ?? '').trim() : '';
-    const utcTime = colUtc !== -1 ? (cells[colUtc] ?? '').trim() : '';
+    const rawId = colId !== -1 ? (cells[colId] ?? '') : '';
+    const utcTime = colUtc !== -1 ? (cells[colUtc] ?? '') : '';
     const { utcMs, utcHourKey } = parseUtcTime(utcTime);
 
-    const rawIau = colIauCode !== -1 ? (cells[colIauCode] ?? '').trim() : '';
+    const rawIau = colIauCode !== -1 ? (cells[colIauCode] ?? '') : '';
     const iauCode = rawIau === '' || rawIau === '-1' ? '...' : rawIau;
 
-    const begFovRaw = colBegFov !== -1 ? parseNumericCell(cells[colBegFov]) : null;
-    const endFovRaw = colEndFov !== -1 ? parseNumericCell(cells[colEndFov]) : null;
     const numStatRaw = colNumStat !== -1 ? parseNumericCell(cells[colNumStat]) : null;
-
-    const stationsStr = colStations !== -1 ? (cells[colStations] ?? '').trim() : '';
+    const stationsStr = colStations !== -1 ? (cells[colStations] ?? '') : '';
 
     trajectories.push({
       id: rawId || `${fileName}#row-${rawRowCount}`,
@@ -475,8 +575,8 @@ export function parseGmnFile(content: string, fileName: string, sizeBytes = cont
       fParam: colFParam !== -1 ? parseNumericCell(cells[colFParam]) : null,
       massKg: colMass !== -1 ? parseNumericCell(cells[colMass]) : null,
       tisserandJ: colTisserand !== -1 ? parseNumericCell(cells[colTisserand]) : null,
-      begInFov: begFovRaw !== null ? Math.round(begFovRaw) : null,
-      endInFov: endFovRaw !== null ? Math.round(endFovRaw) : null,
+      begInFov: colBegFov !== -1 ? parseFovFlagCell(cells[colBegFov]) : null,
+      endInFov: colEndFov !== -1 ? parseFovFlagCell(cells[colEndFov]) : null,
       numStations: numStatRaw !== null ? Math.round(numStatRaw) : null,
       participatingStations: stationsStr,
       fields,
