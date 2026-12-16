@@ -1,0 +1,6 @@
+{
+  "name": "GMN Meteor Trajectory Analyzer",
+  "description": "Scientific data visualization tool for analyzing Global Meteor Network meteor and fireball trajectory datasets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
