@@ -1,4 +1,4 @@
-name: Deploy Geminid Report to GitHub Pages
+name: Deploy GMN Meteor Trajectory Analyzer to GitHub Pages
 
 on:
   push:
@@ -27,11 +27,16 @@ jobs:
         with:
           node-version: 22
 
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
       - name: Install dependencies
-        run: npm install --no-audit --no-fund
+        run: bun install --frozen-lockfile
 
       - name: Build static site
-        run: npm run build
+        run: bun run build
 
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
